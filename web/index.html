@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Drowsiness Detection System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+    
+    <style>
+        :root {
+            --bg: #080810;
+            --bg-secondary: #0f0f1a;
+            --fg: #e4e4ec;
+            --muted: #5a5a72;
+            --accent: #00d4aa;
+            --accent-dim: rgba(0, 212, 170, 0.15);
+            --danger: #ff4757;
+            --danger-dim: rgba(255, 71, 87, 0.15);
+            --warning: #ffa502;
+            --card: #131320;
+            --border: #252538;
+        }
+        
+        * { box-sizing: border-box; }
+        
+        body {
+            font-family: 'Space Grotesk', sans-serif;
+            background: var(--bg);
+            color: var(--fg);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+        
+        .font-mono { font-family: 'JetBrains Mono', monospace; }
+        
+        .bg-pattern {
+            background-image: 
+                radial-gradient(circle at 20% 30%, rgba(0, 212, 170, 0.04) 0%, transparent 40%),
+                radial-gradient(circle at 80% 70%, rgba(255, 71, 87, 0.03) 0%, transparent 40%),
+                linear-gradient(rgba(0, 212, 170, 0.02) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0, 212, 170, 0.02) 1px, transparent 1px);
+            background-size: 100% 100%, 100% 100%, 32px 32px, 32px 32px;
+        }
+        
+        .camera-wrapper {
+            position: relative;
+            border: 2px solid var(--border);
+            border-radius: 16px;
+            overflow: hidden;
+            background: var(--bg-secondary);
+            transition: border-color 0.3s, box-shadow 0.3s;
+        }
+        
+        .camera-wrapper.alert-state {
+            border-color: var(--danger);
+            box-shadow: 0 0 40px var(--danger-dim), inset 0 0 60px var(--danger-dim);
+        }
+        
+        #videoFeed {
+            display: block;
+            width: 100%;
+            height: auto;
+            transform: scaleX(-1);
+            object-fit: cover;
+        }
+        
+        #overlayCanvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            transform: scaleX(-1);
+            pointer-events: none;
+        }
+        
+        .stat-box {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 1.25rem;
+            transition: all 0.3s ease;
+        }
+        
+        .stat-box:hover {
+            border-color: var(--accent);
+            transform: translateY(-2px);
+        }
+        
+        .stat-box.alert-mode {
+            border-color: var(--danger);
+            background: var(--danger-dim);
+        }
+        
+        .progress-track {
+            height: 10px;
+            background: var(--bg);
+            border-radius: 5px;
+            overflow: hidden;
+        }
+        
+        .progress-bar {
+            height: 100%;
+            border-radius: 5px;
+            transition: width 0.15s ease, background 0.3s ease;
+            background: linear-gradient(90deg, var(--accent), #00ffcc);
+        }
+        
+        .progress-bar.warning {
+            background: linear-gradient(90deg, var(--warning), #ffcc00);
+        }
+        
+        .progress-bar.danger {
+            background: linear-gradient(90deg, var(--danger), #ff6b7a);
+        }
+        
+        .btn {
+            font-weight: 600;
+            padding: 0.875rem 1.5rem;
+            border-radius: 10px;
+            border: none;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        
+        .btn-primary {
+            background: var(--accent);
+            color: var(--bg);
+        }
+        
+        .btn-primary:not(:disabled):hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 24px rgba(0, 212, 170, 0.3);
+        }
+        
+        .btn-secondary {
+            background: transparent;
+            color: var(--fg);
+            border: 1px solid var(--border);
+        }
+        
+        .btn-secondary:not(:disabled):hover {
+            border-color: var(--accent);
+            color: var(--accent);
+        }
+        
+        .btn-danger {
+            background: var(--danger);
+            color: white;
+        }
+        
+        .btn-danger:not(:disabled):hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 24px rgba(255, 71, 87, 0.3);
+        }
+        
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 6px;
+            background: var(--bg);
+            border-radius: 3px;
+            outline: none;
+        }
+        
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 18px;
+            height: 18px;
+            background: var(--accent);
+            border-radius: 50%;
+            cursor: pointer;
+            transition: transform 0.2s;
+        }
+        
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+        }
+        
+        .status-indicator {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.5rem 1rem;
+            border-radius: 9999px;
+            font-size: 0.875rem;
+            font-weight: 500;
+        }
+        
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            animation: pulse 2s ease-in-out infinite;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.6; transform: scale(0.9); }
+        }
+        
+        @keyframes alertFlash {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.3; }
+        }
+        
+        .alert-overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(255, 71, 87, 0.15);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s;
+        }
+        
+        .alert-overlay.active {
+            opacity: 1;
+        }
+        
+        .alert-banner {
+            background: var(--danger);
+            color: white;
+            padding: 1rem 2rem;
+            border-radius: 12px;
+            font-weight: 700;
+            font-size: 1.5rem;
+            letter-spacing: 0.05em;
+            animation: alertFlash 0.5s ease-in-out infinite;
+        }
+        
+        .loading-spinner {
+            width: 48px;
+            height: 48px;
+            border: 3px solid var(--border);
+            border-top-color: var(--accent);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        
+        .fade-in {
+            opacity: 0;
+            transform: translateY(16px);
+            animation: fadeInUp 0.5s ease forwards;
+        }
+        
+        @keyframes fadeInUp {
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        .delay-1 { animation-delay: 0.1s; }
+        .delay-2 { animation-delay: 0.2s; }
+        .delay-3 { animation-delay: 0.3s; }
+        .delay-4 { animation-delay: 0.4s; }
+        
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: 0.01ms !important;
+                animation-iteration-count: 1 !important;
+                transition-duration: 0.01ms !important;
+            }
+        }
+        
+        .ear-gauge {
+            position: relative;
+            height: 12px;
+            background: linear-gradient(90deg, 
+                var(--danger) 0%, 
+                var(--warning) 30%, 
+                var(--accent) 60%, 
+                var(--accent) 100%
+            );
+            border-radius: 6px;
+            overflow: visible;
+        }
+        
+        .ear-indicator {
+            position: absolute;
+            top: -4px;
+            width: 4px;
+            height: 20px;
+            background: white;
+            border-radius: 2px;
+            transform: translateX(-50%);
+            box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+            transition: left 0.1s ease;
+        }
+        
+        .threshold-line {
+            position: absolute;
+            top: -8px;
+            width: 2px;
+            height: 28px;
+            background: var(--fg);
+            opacity: 0.5;
+            transform: translateX(-50%);
+        }
+    </style>
+</head>
+<body class="bg-pattern">
+    <div class="min-h-screen flex flex-col">
+        <!-- Header -->
+        <header class="border-b border-[var(--border)] backdrop-blur-md bg-[var(--bg)]/90 sticky top-0 z-50">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-[var(--accent)] to-[#00a080] flex items-center justify-center shadow-lg">
+                        <svg class="w-6 h-6 text-[var(--bg)]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <h1 class="text-lg sm:text-xl font-bold tracking-tight">Driver Drowsiness Detection</h1>
+                        <p class="text-xs text-[var(--muted)] hidden sm:block">Real-time monitoring system</p>
+                    </div>
+                </div>
+                
+                <div id="statusBadge" class="status-indicator bg-[var(--card)] border border-[var(--border)]">
+                    <span id="statusDot" class="status-dot" style="background: var(--muted)"></span>
+                    <span id="statusLabel" class="text-[var(--muted)]">Initializing</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main -->
+        <main class="flex-1 max-w-7xl mx-auto px-4 sm:px-6 py-6 w-full">
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                
+                <!-- Camera Section -->
+                <div class="lg:col-span-2 fade-in">
+                    <div id="cameraBox" class="camera-wrapper aspect-video">
+                        <video id="videoFeed" autoplay muted playsinline></video>
+                        <canvas id="overlayCanvas"></canvas>
+                        
+                        <div id="alertOverlay" class="alert-overlay">
+                            <div class="alert-banner">WAKE UP DRIVER</div>
+                        </div>
+                        
+                        <div id="loadingOverlay" class="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[var(--bg-secondary)]">
+                            <div class="loading-spinner"></div>
+                            <p id="loadingMsg" class="text-[var(--muted)] text-sm">Loading face detection models...</p>
+                        </div>
+                    </div>
+                    
+                    <!-- Controls -->
+                    <div class="flex flex-wrap gap-3 mt-5">
+                        <button id="startBtn" class="btn btn-primary" disabled>
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/>
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                            </svg>
+                            Start Detection
+                        </button>
+                        <button id="stopBtn" class="btn btn-danger" disabled>
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 10a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z"/>
+                            </svg>
+                            Stop
+                        </button>
+                        <button id="testAlarmBtn" class="btn btn-secondary">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/>
+                            </svg>
+                            Test Alarm
+                        </button>
+                    </div>
+                </div>
+                
+                <!-- Stats Panel -->
+                <div class="space-y-4">
+                    <!-- EAR Display -->
+                    <div class="stat-box fade-in delay-1">
+                        <div class="flex items-center justify-between mb-4">
+                            <span class="text-sm text-[var(--muted)] font-medium">Eye Aspect Ratio</span>
+                            <span id="earDisplay" class="font-mono text-2xl font-bold text-[var(--accent)]">--</span>
+                        </div>
+                        <div class="ear-gauge">
+                            <div id="thresholdMark" class="threshold-line"></div>
+                            <div id="earIndicator" class="ear-indicator" style="left: 50%"></div>
+                        </div>
+                        <div class="flex justify-between mt-2 text-xs text-[var(--muted)]">
+                            <span>Closed</span>
+                            <span>Open</span>
+                        </div>
+                    </div>
+                    
+                    <!-- Frame Counter -->
+                    <div class="stat-box fade-in delay-2">
+                        <div class="flex items-center justify-between mb-3">
+                            <span class="text-sm text-[var(--muted)] font-medium">Drowsiness Frames</span>
+                            <span class="font-mono text-lg">
+                                <span id="frameNum">0</span>
+                                <span class="text-[var(--muted)]">/ <span id="frameMax">20</span></span>
+                            </span>
+                        </div>
+                        <div class="progress-track">
+                            <div id="frameBar" class="progress-bar" style="width: 0%"></div>
+                        </div>
+                    </div>
+                    
+                    <!-- Status Card -->
+                    <div id="statusCard" class="stat-box fade-in delay-3">
+                        <span class="text-sm text-[var(--muted)] font-medium">Detection Status</span>
+                        <div class="flex items-center gap-3 mt-4">
+                            <div id="statusIcon" class="w-12 h-12 rounded-xl bg-[var(--accent-dim)] flex items-center justify-center">
+                                <svg class="w-6 h-6 text-[var(--accent)]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+                                </svg>
+                            </div>
+                            <div>
+                                <p id="statusTitle" class="font-semibold text-[var(--accent)]">Normal</p>
+                                <p id="statusDesc" class="text-xs text-[var(--muted)]">Driver is alert</p>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Settings -->
+                    <div class="stat-box fade-in delay-4">
+                        <span class="text-sm text-[var(--muted)] font-medium">Configuration</span>
+                        
+                        <div class="mt-5 space-y-5">
+                            <div>
+                                <div class="flex justify-between mb-2">
+                                    <label class="text-sm">EAR Threshold</label>
+                                    <span id="threshVal" class="font-mono text-sm text-[var(--accent)]">0.25</span>
+                                </div>
+                                <input type="range" id="threshSlider" min="0.15" max="0.40" step="0.01" value="0.25">
+                            </div>
+                            
+                            <div>
+                                <div class="flex justify-between mb-2">
+                                    <label class="text-sm">Frame Limit</label>
+                                    <span id="limitVal" class="font-mono text-sm text-[var(--accent)]">20</span>
+                                </div>
+                                <input type="range" id="limitSlider" min="10" max="60" step="1" value="20">
+                            </div>
+                            
+                            <div>
+                                <div class="flex justify-between mb-2">
+                                    <label class="text-sm">Alarm Volume</label>
+                                    <span id="volVal" class="font-mono text-sm text-[var(--accent)]">70%</span>
+                                </div>
+                                <input type="range" id="volSlider" min="0" max="100" step="5" value="70">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+        
+        <!-- Footer -->
+        <footer class="border-t border-[var(--border)] py-4">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-sm text-[var(--muted)]">
+                <p>Driver Safety Monitoring System</p>
+                <p class="font-mono text-xs">WebGL Detection v1.0</p>
+            </div>
+        </footer>
+    </div>
+
+    <script>
+        // =====================
+        // GLOBAL STATE
+        // =====================
+        let EAR_THRESHOLD = 0.25;
+        let FRAME_LIMIT = 20;
+        let ALARM_VOLUME = 0.7;
+        let frameCounter = 0;
+        let isDetecting = false;
+        let isAlarmOn = false;
+        
+        let videoEl = null;
+        let canvasEl = null;
+        let ctx = null;
+        let mediaStream = null;
+        let rafId = null;
+        
+        let audioCtx = null;
+        let alarmOsc = null;
+        let alarmGain = null;
+        
+        // =====================
+        // DOM REFERENCES
+        // =====================
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const testAlarmBtn = document.getElementById('testAlarmBtn');
+        const loadingOverlay = document.getElementById('loadingOverlay');
+        const loadingMsg = document.getElementById('loadingMsg');
+        const cameraBox = document.getElementById('cameraBox');
+        const alertOverlay = document.getElementById('alertOverlay');
+        
+        const statusBadge = document.getElementById('statusBadge');
+        const statusDot = document.getElementById('statusDot');
+        const statusLabel = document.getElementById('statusLabel');
+        
+        const earDisplay = document.getElementById('earDisplay');
+        const earIndicator = document.getElementById('earIndicator');
+        const thresholdMark = document.getElementById('thresholdMark');
+        
+        const frameNum = document.getElementById('frameNum');
+        const frameMax = document.getElementById('frameMax');
+        const frameBar = document.getElementById('frameBar');
+        
+        const statusCard = document.getElementById('statusCard');
+        const statusIcon = document.getElementById('statusIcon');
+        const statusTitle = document.getElementById('statusTitle');
+        const statusDesc = document.getElementById('statusDesc');
+        
+        const threshSlider = document.getElementById('threshSlider');
+        const threshVal = document.getElementById('threshVal');
+        const limitSlider = document.getElementById('limitSlider');
+        const limitVal = document.getElementById('limitVal');
+        const volSlider = document.getElementById('volSlider');
+        const volVal = document.getElementById('volVal');
+        
+        // =====================
+        // AUDIO SYSTEM
+        // =====================
+        function initAudioContext() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+            return audioCtx;
+        }
+        
+        function startAlarm() {
+            if (isAlarmOn) return;
+            
+            try {
+                const actx = initAudioContext();
+                
+                alarmOsc = actx.createOscillator();
+                alarmGain = actx.createGain();
+                
+                alarmOsc.type = 'square';
+                alarmOsc.frequency.setValueAtTime(1000, actx.currentTime);
+                
+                alarmGain.gain.setValueAtTime(ALARM_VOLUME * 0.4, actx.currentTime);
+                
+                alarmOsc.connect(alarmGain);
+                alarmGain.connect(actx.destination);
+                
+                alarmOsc.start();
+                isAlarmOn = true;
+            } catch (err) {
+                console.error('Alarm error:', err);
+            }
+        }
+        
+        function stopAlarm() {
+            if (alarmOsc && isAlarmOn) {
+                try {
+                    alarmOsc.stop();
+                    alarmOsc.disconnect();
+                    alarmGain.disconnect();
+                } catch (e) {}
+            }
+            alarmOsc = null;
+            alarmGain = null;
+            isAlarmOn = false;
+        }
+        
+        // =====================
+        // FACE DETECTION
+        // =====================
+        async function loadFaceModels() {
+            const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.12/model';
+            
+            try {
+                loadingMsg.textContent = 'Loading TinyFaceDetector...';
+                await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+                
+                loadingMsg.textContent = 'Loading FaceLandmark68...';
+                await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
+                
+                loadingMsg.textContent = 'Models loaded!';
+                setStatus('ready', 'Ready');
+                startBtn.disabled = false;
+                
+                setTimeout(() => {
+                    loadingOverlay.style.display = 'none';
+                }, 400);
+            } catch (err) {
+                loadingMsg.textContent = 'Failed to load models. Refresh to retry.';
+                console.error('Model load error:', err);
+            }
+        }
+        
+        async function initCamera() {
+            try {
+                mediaStream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        width: { ideal: 640 },
+                        height: { ideal: 480 },
+                        facingMode: 'user'
+                    }
+                });
+                videoEl.srcObject = mediaStream;
+                await videoEl.play();
+                return true;
+            } catch (err) {
+                console.error('Camera error:', err);
+                alert('Cannot access camera. Please grant camera permissions.');
+                return false;
+            }
+        }
+        
+        function releaseCamera() {
+            if (mediaStream) {
+                mediaStream.getTracks().forEach(t => t.stop());
+                mediaStream = null;
+            }
+            if (videoEl) videoEl.srcObject = null;
+        }
+        
+        // =====================
+        // EAR CALCULATION
+        // =====================
+        function euclideanDist(p1, p2) {
+            const dx = p2.x - p1.x;
+            const dy = p2.y - p1.y;
+            return Math.sqrt(dx * dx + dy * dy);
+        }
+        
+        function computeEAR(eye) {
+            // eye = 6 points [p0...p5]
+            // p0 = outer corner, p3 = inner corner
+            // p1, p2 = upper lid, p4, p5 = lower lid
+            const v1 = euclideanDist(eye[1], eye[5]);
+            const v2 = euclideanDist(eye[2], eye[4]);
+            const h = euclideanDist(eye[0], eye[3]);
+            if (h === 0) return 0.3; // avoid div zero
+            return (v1 + v2) / (2.0 * h);
+        }
+        
+        // =====================
+        // DETECTION LOOP
+        // =====================
+        async function detectionLoop() {
+            if (!isDetecting) return;
+            
+            ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
+            
+            const detections = await faceapi.detectAllFaces(
+                videoEl,
+                new faceapi.TinyFaceDetectorOptions()
+            ).withFaceLandmarks();
+            
+            if (detections.length > 0) {
+                const landmarks = detections[0].landmarks;
+                const positions = landmarks.positions;
+                
+                // 68-point model: left eye 36-41, right eye 42-47
+                const leftEye = positions.slice(36, 42);
+                const rightEye = positions.slice(42, 48);
+                
+                const leftEAR = computeEAR(leftEye);
+                const rightEAR = computeEAR(rightEye);
+                const avgEAR = (leftEAR + rightEAR) / 2;
+                
+                drawFaceOverlay(positions, leftEye, rightEye);
+                updateEARUI(avgEAR);
+                
+                if (avgEAR < EAR_THRESHOLD) {
+                    frameCounter++;
+                    updateFrameUI();
+                    
+                    if (frameCounter >= FRAME_LIMIT) {
+                        triggerAlert();
+                    } else {
+                        setWarningState();
+                    }
+                } else {
+                    if (frameCounter > 0) {
+                        frameCounter = Math.max(0, frameCounter - 1);
+                    }
+                    updateFrameUI();
+                    clearAlert();
+                }
+            } else {
+                earDisplay.textContent = '--';
+                setStatus('warning', 'No face');
+            }
+            
+            rafId = requestAnimationFrame(detectionLoop);
+        }
+        
+        function drawFaceOverlay(allPoints, leftEye, rightEye) {
+            // Draw all landmarks
+            allPoints.forEach((pt, idx) => {
+                const isEye = (idx >= 36 && idx <= 47);
+                ctx.beginPath();
+                ctx.arc(pt.x, pt.y, isEye ? 3 : 1.5, 0, Math.PI * 2);
+                ctx.fillStyle = isEye ? 'rgba(0, 212, 170, 0.9)' : 'rgba(0, 212, 170, 0.3)';
+                ctx.fill();
+            });
+            
+            // Draw eye outlines
+            ctx.strokeStyle = 'rgba(0, 255, 200, 0.7)';
+            ctx.lineWidth = 2;
+            
+            [leftEye, rightEye].forEach(eye => {
+                ctx.beginPath();
+                ctx.moveTo(eye[0].x, eye[0].y);
+                for (let i = 1; i < eye.length; i++) {
+                    ctx.lineTo(eye[i].x, eye[i].y);
+                }
+                ctx.closePath();
+                ctx.stroke();
+            });
+        }
+        
+        // =====================
+        // UI UPDATES
+        // =====================
+        function setStatus(type, text) {
+            statusLabel.textContent = text;
+            statusDot.className = 'status-dot';
+            
+            const colors = {
+                ready: 'var(--accent)',
+                running: '#00ff88',
+                alert: 'var(--danger)',
+                warning: 'var(--warning)',
+                normal: 'var(--muted)'
+            };
+            
+            statusDot.style.background = colors[type] || colors.normal;
+            
+            if (type === 'alert') {
+                statusDot.style.animation = 'pulse 0.3s ease-in-out infinite';
+            }
+        }
+        
+        function updateEARUI(ear) {
+            earDisplay.textContent = ear.toFixed(3);
+            
+            // Scale: EAR 0.15 to 0.40 maps to 0% to 100%
+            const pct = Math.min(100, Math.max(0, ((ear - 0.15) / 0.25) * 100));
+            earIndicator.style.left = pct + '%';
+            
+            // Update threshold marker position
+            const threshPct = ((EAR_THRESHOLD - 0.15) / 0.25) * 100;
+            thresholdMark.style.left = threshPct + '%';
+        }
+        
+        function updateFrameUI() {
+            frameNum.textContent = frameCounter;
+            frameMax.textContent = FRAME_LIMIT;
+            
+            const pct = Math.min(100, (frameCounter / FRAME_LIMIT) * 100);
+            frameBar.style.width = pct + '%';
+            
+            frameBar.classList.remove('warning', 'danger');
+            if (pct >= 100) {
+                frameBar.classList.add('danger');
+            } else if (pct >= 60) {
+                frameBar.classList.add('warning');
+            }
+        }
+        
+        function setWarningState() {
+            setStatus('running', 'Monitoring');
+            cameraBox.classList.remove('alert-state');
+            alertOverlay.classList.remove('active');
+            
+            statusCard.classList.remove('alert-mode');
+            statusIcon.innerHTML = `
+                <svg class="w-6 h-6 text-[var(--warning)]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                </svg>
+            `;
+            statusIcon.style.background = 'rgba(255, 165, 2, 0.15)';
+            statusTitle.textContent = 'Warning';
+            statusTitle.style.color = 'var(--warning)';
+            statusDesc.textContent = 'Eyes closing detected';
+        }
+        
+        function triggerAlert() {
+            setStatus('alert', 'DROWSY');
+            cameraBox.classList.add('alert-state');
+            alertOverlay.classList.add('active');
+            
+            statusCard.classList.add('alert-mode');
+            statusIcon.innerHTML = `
+                <svg class="w-6 h-6 text-[var(--danger)]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                </svg>
+            `;
+            statusIcon.style.background = 'var(--danger-dim)';
+            statusTitle.textContent = 'DROWSINESS ALERT';
+            statusTitle.style.color = 'var(--danger)';
+            statusDesc.textContent = 'Wake up immediately!';
+            
+            startAlarm();
+        }
+        
+        function clearAlert() {
+            setStatus('running', 'Monitoring');
+            cameraBox.classList.remove('alert-state');
+            alertOverlay.classList.remove('active');
+            
+            statusCard.classList.remove('alert-mode');
+            statusIcon.innerHTML = `
+                <svg class="w-6 h-6 text-[var(--accent)]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+                </svg>
+            `;
+            statusIcon.style.background = 'var(--accent-dim)';
+            statusTitle.textContent = 'Normal';
+            statusTitle.style.color = 'var(--accent)';
+            statusDesc.textContent = 'Driver is alert';
+            
+            stopAlarm();
+        }
+        
+        // =====================
+        // EVENT HANDLERS
+        // =====================
+        startBtn.addEventListener('click', async () => {
+            if (isDetecting) return;
+            
+            const camReady = await initCamera();
+            if (!camReady) return;
+            
+            canvasEl.width = videoEl.videoWidth || 640;
+            canvasEl.height = videoEl.videoHeight || 480;
+            
+            isDetecting = true;
+            startBtn.disabled = true;
+            stopBtn.disabled = false;
+            frameCounter = 0;
+            
+            setStatus('running', 'Monitoring');
+            detectionLoop();
+        });
+        
+        stopBtn.addEventListener('click', () => {
+            isDetecting = false;
+            
+            if (rafId) {
+                cancelAnimationFrame(rafId);
+                rafId = null;
+            }
+            
+            releaseCamera();
+            stopAlarm();
+            
+            startBtn.disabled = false;
+            stopBtn.disabled = true;
+            
+            frameCounter = 0;
+            updateFrameUI();
+            
+            setStatus('ready', 'Ready');
+            cameraBox.classList.remove('alert-state');
+            alertOverlay.classList.remove('active');
+            statusCard.classList.remove('alert-mode');
+            ctx.clearRect(0, 0, canvasEl.width, canvasEl.height);
+            earDisplay.textContent = '--';
+            clearAlert();
+        });
+        
+        testAlarmBtn.addEventListener('click', () => {
+            if (isAlarmOn) {
+                stopAlarm();
+                testAlarmBtn.innerHTML = `
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/>
+                    </svg>
+                    Test Alarm
+                `;
+            } else {
+                startAlarm();
+                testAlarmBtn.innerHTML = `
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"/>
+                    </svg>
+                    Stop Alarm
+                `;
+            }
+        });
+        
+        threshSlider.addEventListener('input', (e) => {
+            EAR_THRESHOLD = parseFloat(e.target.value);
+            threshVal.textContent = EAR_THRESHOLD.toFixed(2);
+        });
+        
+        limitSlider.addEventListener('input', (e) => {
+            FRAME_LIMIT = parseInt(e.target.value, 10);
+            limitVal.textContent = FRAME_LIMIT;
+            updateFrameUI();
+        });
+        
+        volSlider.addEventListener('input', (e) => {
+            ALARM_VOLUME = parseInt(e.target.value, 10) / 100;
+            volVal.textContent = e.target.value + '%';
+            if (alarmGain) {
+                alarmGain.gain.setValueAtTime(ALARM_VOLUME * 0.4, audioCtx.currentTime);
+            }
+        });
+        
+        // =====================
+        // INITIALIZATION
+        // =====================
+        document.addEventListener('DOMContentLoaded', () => {
+            videoEl = document.getElementById('videoFeed');
+            canvasEl = document.getElementById('overlayCanvas');
+            ctx = canvasEl.getContext('2d');
+            
+            // Init audio on first click
+            document.addEventListener('click', () => {
+                initAudioContext();
+            }, { once: true });
+            
+            loadFaceModels();
+        });
+    </script>
+</body>
+</html>
